@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OrbitalLab v1.1.7 (S05e：初級一瞬観察＋σ説明＋UI反転)</title>
+  <style>
+    :root{--bg:#f5f5f7;--panel:#ffffff;--bar:#f0f0f3;--line:#d6d6de;--text:#101014;--muted:#4a4a55;--accent:#2f5cff;--warn:#b35a00;--good:#0b7a2a;}
+    body{margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);} 
+    header{display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--line);} 
+    header .title{font-weight:700}
+    header .spacer{flex:1}
+    header button{background:#ffffff;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:13px}
+    header button:disabled{opacity:.55;cursor:not-allowed}
+
+    main{display:grid;grid-template-columns:320px 1fr;height:calc(100vh - 42px)}
+    aside{background:var(--panel);border-right:1px solid var(--line);padding:12px;overflow-y:auto}
+
+    #viewer{position:relative;background:#000; background-image: radial-gradient(rgba(255,255,255,0.10) 1px, transparent 1px), radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px); background-size: 120px 120px, 220px 220px; background-position: 0 0, 40px 60px;}
+    #canvasWrap{position:absolute;inset:0}
+    canvas{width:100%;height:100%;display:block;touch-action:none}
+
+    footer{position:absolute;left:0;right:0;bottom:0;background:rgba(20,20,28,0.92);border-top:1px solid var(--line);padding:8px 12px;font-size:12.5px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .pill{border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:12px;color:var(--muted)}
+    .pill.good{color:var(--good)}
+    .note{color:var(--warn)}
+
+    .group{margin-bottom:14px}
+    .group h3{margin:0 0 8px 0;font-size:14px;border-bottom:1px solid var(--line);padding-bottom:6px}
+    label{display:block;font-size:13px;margin-bottom:6px}
+    input[type=checkbox], input[type=radio]{transform:translateY(1px)}
+    input[type=range]{width:100%}
+    .row{display:flex;gap:8px}
+    .row button{flex:1;background:#ffffff;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;cursor:pointer}
+    .small{font-size:12px;color:var(--muted);line-height:1.45}
+    .mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;}
+    .hr{height:1px;background:var(--line);margin:10px 0}
+
+    /* In-canvas hint */
+    #hint{
+      position:absolute;
+      pointer-events:none;
+      max-width:min(320px, 68vw);
+      background:rgba(20,20,28,0.88);
+      border:1px solid rgba(120,120,140,0.35);
+      color:var(--text);
+      padding:10px 12px;
+      border-radius:10px;
+      font-size:12.5px;
+      line-height:1.45;
+      box-shadow:0 8px 18px rgba(0,0,0,0.35);
+      display:none;
+      transform:translate(-50%, -120%);
+    }
+    #hint .t{font-weight:700;color:var(--warn);margin-bottom:6px}
+    #hint .s{color:var(--muted)}
+  </style>
+</head>
+<body>
+<header>
+  <div class="title">OrbitalLab v1.1.7（S05e：初級一瞬観察＋σ説明＋UI反転）</div>
+  <div class="spacer"></div>
+  <button id="btnReset" type="button">リセット</button>
+</header>
+
+<main>
+  <aside>
+    <div class="group">
+      <h3>操作</h3>
+      <div class="small">
+        ・<b>空白</b>をドラッグ／スワイプ → 視点回転（自動回転なし）<br/>
+        ・<b>右の原子B</b>をドラッグ／スワイプ → 距離Rを変更（原子Aは固定）<br/>
+        ・<b>auto-fit</b>：初回／リサイズ／原子ドラッグ終了時に、全体が見える距離へ自動調整
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>オービタルの表現（確定）</h3>
+      <label><input id="lvBeginner" type="radio" name="level" checked> オービタル簡易表示（初級） <span class="pill mono">デフォルト</span></label>
+      <label><input id="lvIntermediate" type="radio" name="level"> オービタル簡易表示（中級）</label>
+      <label><input id="lvAdvanced" type="radio" name="level"> オービタル点描表示（上級）</label>
+      <div class="small" style="margin-top:6px;">
+        初級：アシストON（吸い付く／はじく）<br/>
+        中級・上級：指を離した後に <b>ばね運動</b>（振動＋減衰）
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>アシスト（吸い付く／はじく）</h3>
+      <label id="assistBeginnerRow" style="display:none;"><input type="checkbox" checked disabled> ON（初級は固定／近づけたときのみ）</label>
+      <label id="assistOtherRow" style="display:none;"><input id="chkAssist" type="checkbox"> ON（指を離すと安定距離へ）</label>
+      <div class="small" id="assistHelp" style="margin-top:6px;">
+        アシストONのとき：<br/>
+        ・近づけると安定な距離に寄ります（吸い付く）<br/>
+        ・近づけすぎると押し返されます（はじく）
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>手動でゆっくり観察（中級・上級）</h3>
+      <label>距離R（手動）: <span class="pill mono" id="rVal">2.00</span></label>
+      <input id="rSlider" type="range" min="0.80" max="10.00" step="0.01" value="2.00" />
+      <div class="small" id="rHelp" style="margin-top:6px;">中級・上級でアシストOFFにすると、Rを手動で固定して観察できます。</div>
+    </div>
+
+    <div class="group">
+      <h3>表示の目安（しきい値）</h3>
+      <label>しきい値 |ψ| = <span id="isoVal" class="pill mono">0.55</span></label>
+      <input id="iso" type="range" min="0.30" max="0.85" step="0.01" value="0.55" />
+      <div class="small" id="isoHelp" style="margin-top:6px;">
+        しきい値は「見せ方の調整」です（原子間距離Rではありません）。
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>対象（H₂, 1s–1s の模式表示）</h3>
+      <div class="small">
+        この段階（S05e）は <b>H₂の1s同士の結合/反結合</b> を高校生向けに模式表示します（厳密計算ではありません）。
+      </div>
+      <div class="hr"></div>
+      <label><input id="orbSigma" type="radio" name="orb" checked> σ（結合性）</label>
+      <label><input id="orbSigmaStar" type="radio" name="orb"> σ*（反結合性）</label>
+    </div>
+
+    <div class="group" id="pointsGroup" style="display:none;">
+      <h3>上級：点描（発展）</h3>
+      <label><input id="chkPoints" type="checkbox"> 点描を表示（重ねる）</label>
+      <div class="small" id="pointsNote" style="display:none;margin-top:6px;">
+        点描は <span class="mono">ρ = |ψ|²</span> のサンプルです。<br/>
+        <b>点1つ＝電子ではありません。</b>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button id="btnReseed" type="button" disabled>点描を再生成</button>
+        <button id="btnRebuild" type="button" disabled>点描を更新</button>
+      </div>
+      <div class="small" style="margin-top:8px;">負荷ガード：点数固定（<span class="mono" id="ptsLabel">9000</span>点）</div>
+    </div>
+
+    <div class="group">
+      <h3>現在値</h3>
+      <div class="small">距離 <span class="mono">R</span>：<span class="pill mono" id="distPill">2.00</span></div>
+    </div>
+  </aside>
+
+  <section id="viewer">
+    <div id="canvasWrap"></div>
+    <div id="hint">
+      <div class="t">表示についての注意</div>
+      <div id="hintBody"></div>
+      <div class="s" style="margin-top:6px;">（しきい値を上げると、ふたたび形が見えやすくなります）</div>
+    </div>
+    <footer>
+      <span class="pill good" id="statusPill">S05e v1.1.7-ux</span>
+      <span class="pill" id="fpsPill">FPS: --</span>
+      <span class="pill" id="levelPill">level: beginner</span>
+      <span class="pill" id="modePill">orb: σ</span>
+      <span class="pill" id="assistPill">assist: ON</span>
+      <span class="note" id="orbNote">位相（＋/−）を2色で表示（ノイズ無し）</span>
+    </footer>
+  </section>
+</main>
+
+<script>
+(() => {
+  // =====================
+  // State (safe defaults)
+  // =====================
+  const state = {
+    // molecule
+    R: 2.00,
+    Rmin: 0.8,
+    Rmax: 10.0,
+    orbital: 'sigma', // 'sigma' | 'sigmaStar'
+
+    // levels
+    level: 'beginner', // beginner | intermediate | advanced
+
+    // display threshold
+    iso: 0.55,
+
+    // assist
+    assistOn: true,  // beginner default ON
+    Re: 1.40,        // equilibrium distance (education)
+  // assist capture range (education): far -> no snap, near -> snap to stable distance
+  captureIn: 3.00,
+  captureOut: 3.40,
+  captured: true,
+  beginnerHoldUntil: 0,
+    vR: 0.0,
+    anim: false,
+
+    // points (advanced)
+    pointsOn: false,
+    pointsN: 9000,
+    seed: 12345,
+
+    // camera orbit (no auto rotation)
+    yaw: 0.0,
+    pitch: 0.18,
+    dist: 8.0,
+    target: [1.0, 0.0, 0.0],
+  };
+
+  // =====================
+  // Canvas / GL init (offline)
+  // =====================
+  const canvas = document.createElement('canvas');
+  document.getElementById('canvasWrap').appendChild(canvas);
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: false, stencil: false });
+  if (!gl) {
+    document.getElementById('statusPill').textContent = 'WebGL2が使えません';
+    return;
+  }
+
+  // =====================
+  // Minimal math
+  // =====================
+  const V3 = {
+    sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],
+    dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+    cross:(a,b)=>[a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+    norm:(a)=>{const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];},
+  };
+  function mat4Identity(){
+  // Column-major (OpenGL/GLSL convention)
+  return new Float32Array([
+    1,0,0,0,
+    0,1,0,0,
+    0,0,1,0,
+    0,0,0,1
+  ]);
+}
+
+function mat4Mul(a,b){
+  // Column-major multiply: out = a * b
+  const o = new Float32Array(16);
+  for(let c=0;c<4;c++){
+    for(let r=0;r<4;r++){
+      o[c*4 + r] =
+        a[0*4 + r]*b[c*4 + 0] +
+        a[1*4 + r]*b[c*4 + 1] +
+        a[2*4 + r]*b[c*4 + 2] +
+        a[3*4 + r]*b[c*4 + 3];
+    }
+  }
+  return o;
+}
+
+function mat4Persp(fovy, aspect, near, far){
+  // Column-major perspective
+  const f = 1/Math.tan(fovy/2);
+  const nf = 1/(near - far);
+  return new Float32Array([
+    f/aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far+near)*nf, -1,
+    0, 0, (2*far*near)*nf, 0
+  ]);
+}
+
+function mat4LookAt(eye, target, up){
+  // Column-major lookAt
+  const z = V3.norm(V3.sub(eye,target));
+  const x = V3.norm(V3.cross(up,z));
+  const y = V3.cross(z,x);
+  return new Float32Array([
+    x[0], x[1], x[2], 0,
+    y[0], y[1], y[2], 0,
+    z[0], z[1], z[2], 0,
+    -V3.dot(x,eye), -V3.dot(y,eye), -V3.dot(z,eye), 1
+  ]);
+}
+
+function mat4Inv(m){
+  // Column-major Gauss-Jordan inversion
+  const a = new Float64Array(16);
+  a.set(m);
+  const inv = new Float64Array(16);
+  inv.set(mat4Identity());
+  const idx = (r,c)=> c*4 + r;
+
+  for(let i=0;i<4;i++){
+    let p = i;
+    let best = Math.abs(a[idx(i,i)]);
+    for(let r=i+1;r<4;r++){
+      const v = Math.abs(a[idx(r,i)]);
+      if(v>best){ best=v; p=r; }
+    }
+    if(best < 1e-12) return mat4Identity();
+
+    if(p!==i){
+      for(let c=0;c<4;c++){
+        const ia = idx(i,c), pa = idx(p,c);
+        let t = a[ia]; a[ia]=a[pa]; a[pa]=t;
+        t = inv[ia]; inv[ia]=inv[pa]; inv[pa]=t;
+      }
+    }
+
+    const d = a[idx(i,i)];
+    for(let c=0;c<4;c++){
+      a[idx(i,c)] /= d;
+      inv[idx(i,c)] /= d;
+    }
+
+    for(let r=0;r<4;r++){
+      if(r===i) continue;
+      const f = a[idx(r,i)];
+      if(Math.abs(f) < 1e-18) continue;
+      for(let c=0;c<4;c++){
+        a[idx(r,c)] -= f * a[idx(i,c)];
+        inv[idx(r,c)] -= f * inv[idx(i,c)];
+      }
+    }
+  }
+  return new Float32Array(inv);
+}
+function projectToNDC(pos, VP){
+    const x=pos[0],y=pos[1],z=pos[2];
+    const w = VP[3]*x + VP[7]*y + VP[11]*z + VP[15];
+    return [
+      (VP[0]*x + VP[4]*y + VP[8]*z + VP[12]) / w,
+      (VP[1]*x + VP[5]*y + VP[9]*z + VP[13]) / w,
+      (VP[2]*x + VP[6]*y + VP[10]*z + VP[14]) / w
+    ];
+  }
+
+  // =====================
+  // H2 1s–1s (education model)
+  // =====================
+  function psi1s(r){ return Math.exp(-r); }
+  function psiAt(x,y,z){
+    const rA = Math.hypot(x, y, z);
+    const rB = Math.hypot(x - state.R, y, z);
+    const psiA = psi1s(rA);
+    const psiB = psi1s(rB);
+    return (state.orbital === 'sigma') ? (psiA + psiB) : (psiA - psiB);
+  }
+  function rhoAt(x,y,z){ const p = psiAt(x,y,z); return p*p; }
+
+  // =====================
+  // Auto-fit camera (safe, approximate bounding sphere)
+  // =====================
+  function estimateOrbitalExtent(R, iso){
+    const base = 3.2 + 0.6*R;
+    const scale = Math.min(1.9, Math.max(0.65, 0.55/Math.max(0.18, iso)));
+    return base * scale;
+  }
+  function autoFitCamera(reason){
+    const center = [state.R*0.5, 0.0, 0.0];
+    const orb = estimateOrbitalExtent(state.R, state.iso);
+    const atomR = 0.25;
+    const radius = Math.max(orb, state.R*0.5 + atomR);
+
+    const aspect = canvas.width / Math.max(1, canvas.height);
+    const fovy = 0.9;
+    const fovx = 2.0 * Math.atan(Math.tan(fovy*0.5) * aspect);
+    const eff = Math.min(fovy, fovx);
+    const margin = 1.28;
+
+    const dist = (radius / Math.tan(eff*0.5)) * margin;
+    state.dist = Math.max(3.5, Math.min(60.0, dist));
+    state.target = center;
+  }
+
+  // =====================
+  // Resize
+  // =====================
+  function resize(){
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h){
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl.viewport(0,0,canvas.width,canvas.height);
+    autoFitCamera('resize');
+  }
+  window.addEventListener('resize', resize);
+
+  // =====================
+  // Assist motion (Option A: oscillation after release only)
+  // =====================
+  function assistEnabled(){
+    if (state.level === 'beginner') return true;
+    return !!state.assistOn;
+  }
+
+  function assistCaptureActive(){
+    if (!assistEnabled()) return false;
+    // hysteresis: once captured, stay captured until R exceeds captureOut
+    if (state.captured){
+      if (state.R > state.captureOut) state.captured = false;
+    } else {
+      if (state.R <= state.captureIn) state.captured = true;
+    }
+    return state.captured;
+  }
+
+  function startAssistMotion(){
+    state.anim = true;
+    state.vR = 0.0;
+  }
+  function stopAssistMotion(){
+    state.anim = false;
+    state.vR = 0.0;
+  }
+  function stepAssist(dt){
+    if (!state.anim) return;
+
+    const Re = state.Re;
+
+    // Beginner: no oscillation (smooth settle)
+    if (state.level === 'beginner'){
+      const k = 6.0; // settle speed
+      state.R += (Re - state.R) * (1.0 - Math.exp(-k*dt));
+      // clamp
+      state.R = Math.max(state.Rmin, Math.min(state.Rmax, state.R));
+      if (Math.abs(state.R - Re) < 0.002){
+        state.R = Re;
+        stopAssistMotion();
+      }
+      return;
+    }
+
+    // Intermediate/Advanced: damped spring (vibration + damping)
+    const k = 55.0;   // spring
+    const c = 10.0;   // damping
+
+    // additional strong repulsion wall for too-close distances
+    const Rwall = 0.90;
+    let a = -k*(state.R - Re) - c*state.vR;
+    if (state.R < Rwall){
+      const d = (Rwall - state.R);
+      a += 220.0 * d*d; // push outward strongly
+    }
+
+    state.vR += a * dt;
+    state.R += state.vR * dt;
+    state.R = Math.max(state.Rmin, Math.min(state.Rmax, state.R));
+
+    if (Math.abs(state.R - Re) < 0.004 && Math.abs(state.vR) < 0.01){
+      state.R = Re;
+      stopAssistMotion();
+    }
+  }
+
+  // =====================
+  // Shaders: ray-march |psi|=iso + points overlay
+  // =====================
+  const vsQuad = `#version 300 es
+  precision highp float;
+  const vec2 V[6] = vec2[6](
+    vec2(-1.0,-1.0), vec2( 1.0,-1.0), vec2(-1.0, 1.0),
+    vec2(-1.0, 1.0), vec2( 1.0,-1.0), vec2( 1.0, 1.0)
+  );
+  out vec2 vUV;
+  void main(){ vec2 p=V[gl_VertexID]; vUV=p*0.5+0.5; gl_Position=vec4(p,0,1); }
+  `;
+
+  const fsRay = `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  out vec4 o;
+  uniform mat4 uInvVP;
+  uniform vec3 uCamPos;
+  uniform float uR;
+  uniform float uIso;
+ uniform float uTMax;
+  uniform int uOrb; // 0 sigma, 1 sigmaStar
+
+  float psi1s(float r){ return exp(-r); }
+  float psiAt(vec3 p){
+    float rA = length(p);
+    float rB = length(p - vec3(uR,0.0,0.0));
+    float psiA = psi1s(rA);
+    float psiB = psi1s(rB);
+    return (uOrb==0) ? (psiA + psiB) : (psiA - psiB);
+  }
+  float gAt(vec3 p){ return abs(psiAt(p)) - uIso; }
+
+  bool raySphere(vec3 ro, vec3 rd, vec3 c, float r, out float tHit, out vec3 nHit){
+    vec3 oc = ro - c;
+    float b = dot(oc, rd);
+    float c0 = dot(oc, oc) - r*r;
+    float h = b*b - c0;
+    if (h < 0.0) return false;
+    h = sqrt(h);
+    float t = -b - h;
+    if (t < 0.0) t = -b + h;
+    if (t < 0.0) return false;
+    tHit = t;
+    vec3 p = ro + rd*t;
+    nHit = normalize(p - c);
+    return true;
+  }
+
+  vec3 normalPsi(vec3 p){
+    float e = 0.01;
+    float dx = psiAt(p+vec3(e,0,0)) - psiAt(p-vec3(e,0,0));
+    float dy = psiAt(p+vec3(0,e,0)) - psiAt(p-vec3(0,e,0));
+    float dz = psiAt(p+vec3(0,0,e)) - psiAt(p-vec3(0,0,e));
+    return normalize(vec3(dx,dy,dz));
+  }
+
+  void main(){
+    vec2 ndc = vUV*2.0 - 1.0;
+    vec4 pNear = uInvVP * vec4(ndc, -1.0, 1.0);
+    vec4 pFar  = uInvVP * vec4(ndc,  1.0, 1.0);
+    vec3 wNear = pNear.xyz / pNear.w;
+    vec3 wFar  = pFar.xyz / pFar.w;
+    vec3 ro = uCamPos;
+    vec3 rd = normalize(wFar - wNear);
+
+    vec3 bg = vec3(0.0);
+
+    float tA; vec3 nA;
+    float tB; vec3 nB;
+    bool hitA = raySphere(ro, rd, vec3(0,0,0), 0.22, tA, nA);
+    bool hitB = raySphere(ro, rd, vec3(uR,0,0), 0.20, tB, nB);
+
+    float tMax = uTMax;
+    float prevG = gAt(ro);
+    float tHit = 1e9;
+    bool hit = false;
+    const int STEPS = 160;
+    for(int i=0;i<STEPS;i++){
+      float t = (float(i)/float(STEPS-1)) * tMax;
+      vec3 p = ro + rd*t;
+      float g = gAt(p);
+      if (prevG > 0.0 && g <= 0.0){
+        float a = (float(max(i-1,0))/float(STEPS-1)) * tMax;
+        float b = t;
+        for(int k=0;k<9;k++){
+          float m = 0.5*(a+b);
+          float gm = gAt(ro + rd*m);
+          if (gm <= 0.0) b = m; else a = m;
+        }
+        tHit = b;
+        hit = true;
+        break;
+      }
+      prevG = g;
+    }
+
+    float tBest = 1e9;
+    int kind = 0;
+    vec3 nBest = vec3(0);
+    if (hit){ tBest = tHit; kind = 1; }
+    if (hitA && tA < tBest){ tBest = tA; kind = 2; nBest = nA; }
+    if (hitB && tB < tBest){ tBest = tB; kind = 3; nBest = nB; }
+
+    if (kind == 0){ o = vec4(bg,1.0); return; }
+
+    vec3 pHit = ro + rd*tBest;
+    vec3 L = normalize(vec3(0.6,0.8,0.4));
+    vec3 col;
+
+    if (kind == 1){
+      float psi = psiAt(pHit);
+      vec3 N = normalPsi(pHit);
+      float diff = max(0.0, dot(N, L));
+      float rim = pow(1.0 - max(0.0, dot(N, -rd)), 2.0);
+      vec3 cPos = vec3(0.25,0.75,1.00);
+      vec3 cNeg = vec3(0.35,0.95,0.45);
+      col = (psi >= 0.0) ? cPos : cNeg;
+      col *= (0.20 + 0.95*diff);
+      col += 0.25*rim;
+      col += 0.06;
+    } else {
+      vec3 N = nBest;
+      float diff = max(0.0, dot(N, L));
+      float rim = pow(1.0 - max(0.0, dot(N, -rd)), 2.0);
+      col = (kind==2) ? vec3(1.0,0.88,0.35) : vec3(1.0,0.78,0.25);
+      col *= (0.25 + 0.90*diff);
+      col += 0.20*rim;
+    }
+
+    o = vec4(col,1.0);
+  }
+  `;
+
+  function compile(type, src){
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) || 'shader error');
+    return sh;
+  }
+  function linkSafe(vs, fs){
+    const pr = gl.createProgram();
+    gl.attachShader(pr, vs);
+    gl.attachShader(pr, fs);
+    gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr) || 'link error');
+    return pr;
+  }
+  const progRay = linkSafe(compile(gl.VERTEX_SHADER, vsQuad), compile(gl.FRAGMENT_SHADER, fsRay));
+
+  const vsPts = `#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    uniform mat4 uVP;
+    uniform float uSize;
+    void main(){ gl_Position = uVP * vec4(aPos,1.0); gl_PointSize = uSize; }
+  `;
+  const fsPts = `#version 300 es
+    precision highp float;
+    out vec4 o;
+    uniform float uAlpha;
+    void main(){
+      vec2 p=gl_PointCoord*2.0-1.0;
+      float r2=dot(p,p);
+      float a=exp(-2.2*r2);
+      o=vec4(0.92,0.92,0.98,uAlpha*a);
+    }
+  `;
+  const progPts = linkSafe(compile(gl.VERTEX_SHADER, vsPts), compile(gl.FRAGMENT_SHADER, fsPts));
+  const bufPts = gl.createBuffer();
+  const vaoPts = gl.createVertexArray();
+  gl.bindVertexArray(vaoPts);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufPts);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+  gl.bindVertexArray(null);
+
+  // =====================
+  // Point cloud generation (importance sampling on rho)
+  // =====================
+  function mulberry32(a){
+    return function(){
+      let t = a += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  let cloud = { points: new Float32Array(), n: 0 };
+  function generatePoints(){
+    const rng = mulberry32(state.seed >>> 0);
+    const N = state.pointsN;
+    const box = 3.2;
+    const xMin = -box;
+    const xMax = state.R + box;
+    const yMin = -box, yMax = box;
+    const zMin = -box, zMax = box;
+    const g = 26;
+
+    const w = new Float32Array(g*g*g);
+    let sum=0, idx=0;
+    for(let k=0;k<g;k++){
+      const z = zMin + (k+0.5)*(zMax-zMin)/g;
+      for(let j=0;j<g;j++){
+        const y = yMin + (j+0.5)*(yMax-yMin)/g;
+        for(let i=0;i<g;i++){
+          const x = xMin + (i+0.5)*(xMax-xMin)/g;
+          const ww = rhoAt(x,y,z);
+          w[idx++] = ww;
+          sum += ww;
+        }
+      }
+    }
+
+    const cdf = new Float32Array(w.length);
+    let acc=0;
+    for(let i=0;i<w.length;i++){
+      acc += w[i]/(sum+1e-12);
+      cdf[i]=acc;
+    }
+    function pickCell(){
+      const u=rng();
+      let lo=0,hi=cdf.length-1;
+      while(lo<hi){
+        const mid=(lo+hi)>>1;
+        if(u<=cdf[mid]) hi=mid; else lo=mid+1;
+      }
+      return lo;
+    }
+
+    const out = new Float32Array(N*3);
+    const sx=(xMax-xMin)/g, sy=(yMax-yMin)/g, sz=(zMax-zMin)/g;
+    for(let p=0;p<N;p++){
+      const ci=pickCell();
+      const i=ci%g;
+      const j=((ci/g)|0)%g;
+      const k=(ci/(g*g))|0;
+      const x0=xMin+i*sx;
+      const y0=yMin+j*sy;
+      const z0=zMin+k*sz;
+      out[p*3+0]=x0+rng()*sx;
+      out[p*3+1]=y0+rng()*sy;
+      out[p*3+2]=z0+rng()*sz;
+    }
+    return out;
+  }
+  function rebuildCloud(){
+    if(!state.pointsOn) return;
+    cloud.points = generatePoints();
+    cloud.n = cloud.points.length/3;
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufPts);
+    gl.bufferData(gl.ARRAY_BUFFER, cloud.points, gl.DYNAMIC_DRAW);
+  }
+
+  // =====================
+  // Camera matrices
+  // =====================
+  function getCamera(){
+    const cy=Math.cos(state.yaw), sy=Math.sin(state.yaw);
+    const cp=Math.cos(state.pitch), sp=Math.sin(state.pitch);
+    const eye = [
+      state.dist*sy*cp + state.target[0],
+      state.dist*sp + state.target[1],
+      state.dist*cy*cp + state.target[2]
+    ];
+    return { eye, target: state.target, up:[0,1,0] };
+  }
+  function currentMatrices(){
+    const {eye,target,up} = getCamera();
+    const P = mat4Persp(0.9, canvas.width/canvas.height, 0.1, 200.0);
+    const V = mat4LookAt(eye,target,up);
+    const VP = mat4Mul(P,V);
+    const invVP = mat4Inv(VP);
+    return {VP, invVP, eye};
+  }
+
+  // =====================
+  // Interaction (Pointer Events)
+  // =====================
+  const interaction = { mode:'none', pointerId:null, lastX:0, lastY:0 };
+
+  function screenToRay(clientX, clientY){
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX-rect.left)/rect.width;
+    const y = (clientY-rect.top)/rect.height;
+    const ndcX=x*2-1;
+    const ndcY=(1-y)*2-1;
+    const {invVP, eye} = currentMatrices();
+    function unproj(zNdc){
+      const v=[ndcX,ndcY,zNdc,1];
+      const m=invVP;
+      const px=m[0]*v[0]+m[4]*v[1]+m[8]*v[2]+m[12]*v[3];
+      const py=m[1]*v[0]+m[5]*v[1]+m[9]*v[2]+m[13]*v[3];
+      const pz=m[2]*v[0]+m[6]*v[1]+m[10]*v[2]+m[14]*v[3];
+      const pw=m[3]*v[0]+m[7]*v[1]+m[11]*v[2]+m[15]*v[3];
+      return [px/pw,py/pw,pz/pw];
+    }
+    const pNear=unproj(-1), pFar=unproj(1);
+    const ro=eye;
+    const rd=V3.norm([pFar[0]-pNear[0], pFar[1]-pNear[1], pFar[2]-pNear[2]]);
+    return {ro, rd};
+  }
+
+  function closestPointRayToAxis(ro, rd){
+    const U=[1,0,0];
+    const a=V3.dot(rd,rd);
+    const b=V3.dot(rd,U);
+    const c=1.0;
+    const d=V3.dot(rd,ro);
+    const e=V3.dot(U,ro);
+    const denom=a*c-b*b;
+    if(Math.abs(denom)<1e-8) return state.R;
+    const s=(a*e - b*d)/denom;
+    return Math.max(state.Rmin, Math.min(state.Rmax, s));
+  }
+
+  function hitAtomB(clientX, clientY){
+    // Ray × sphere hit test (touch-friendly, camera/scale independent)
+    // Uses the same ray-sphere equation as the fragment shader.
+    const {ro, rd} = screenToRay(clientX, clientY);
+    const cx = state.R, cy = 0.0, cz = 0.0;
+    // Slightly larger than the visual atom radius to make grabbing easier.
+    const r = 0.32;
+
+    const ocx = ro[0] - cx;
+    const ocy = ro[1] - cy;
+    const ocz = ro[2] - cz;
+    const b = ocx*rd[0] + ocy*rd[1] + ocz*rd[2];
+    const c0 = ocx*ocx + ocy*ocy + ocz*ocz - r*r;
+    const h = b*b - c0;
+    if (h < 0.0) return false;
+    const s = Math.sqrt(h);
+    let t = -b - s;
+    if (t < 0.0) t = -b + s;
+    return t >= 0.0;
+  }
+
+  canvas.addEventListener('pointerdown', (e)=>{
+    canvas.setPointerCapture(e.pointerId);
+    interaction.pointerId=e.pointerId;
+    interaction.lastX=e.clientX;
+    interaction.lastY=e.clientY;
+    interaction.mode = hitAtomB(e.clientX,e.clientY) ? 'atom' : 'rotate';
+    // if user starts dragging atom, stop any auto motion
+    if (interaction.mode === 'atom') stopAssistMotion();
+  });
+
+  canvas.addEventListener('pointermove', (e)=>{
+    if(interaction.pointerId!==e.pointerId) return;
+    const dx=e.clientX-interaction.lastX;
+    const dy=e.clientY-interaction.lastY;
+    interaction.lastX=e.clientX;
+    interaction.lastY=e.clientY;
+
+    if(interaction.mode==='rotate'){
+      state.yaw += dx*0.005;
+      state.pitch += dy*0.005;
+      state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch));
+    } else if(interaction.mode==='atom'){
+      const {ro,rd}=screenToRay(e.clientX,e.clientY);
+      state.R = closestPointRayToAxis(ro,rd);
+      state.target = [state.R*0.5,0,0];
+      distPill.textContent = state.R.toFixed(2);
+      rVal.textContent = state.R.toFixed(2);
+      rSlider.value = String(state.R);
+      if(state.pointsOn) rebuildCloud();
+    }
+  });
+
+  canvas.addEventListener('pointerup', (e)=>{
+    if(interaction.pointerId!==e.pointerId) return;
+    const wasAtom = (interaction.mode==='atom');
+    interaction.pointerId=null;
+    interaction.mode='none';
+    if(wasAtom){
+    // auto-fitは『結合が働く距離（キャプチャ範囲）』のときだけ行う（遠距離でズームアウトしない）
+    if (assistCaptureActive()) autoFitCamera('atom-up');
+      // Option A: start motion only after release
+      if (assistCaptureActive()) startAssistMotion();
+    }
+  });
+
+  // =====================
+  // UI wiring
+  // =====================
+  const $ = (id)=>document.getElementById(id);
+  const distPill = $('distPill');
+  const rSlider = $('rSlider');
+  const rVal = $('rVal');
+  const isoSlider = $('iso');
+  const isoVal = $('isoVal');
+  const pointsGroup = $('pointsGroup');
+  const chkPoints = $('chkPoints');
+  const pointsNote = $('pointsNote');
+  const btnReseed = $('btnReseed');
+  const btnRebuild = $('btnRebuild');
+  const chkAssist = $('chkAssist');
+  const assistBeginnerRow = $('assistBeginnerRow');
+  const assistOtherRow = $('assistOtherRow');
+  const hint = $('hint');
+  const hintBody = $('hintBody');
+  const orbNote = $('orbNote');
+
+  function updateAssistUI(){
+    // beginner: fixed ON
+    if (state.level === 'beginner'){
+      assistBeginnerRow.style.display = '';
+      assistOtherRow.style.display = 'none';
+      state.assistOn = true;
+    } else {
+      assistBeginnerRow.style.display = 'none';
+      assistOtherRow.style.display = '';
+      chkAssist.checked = !!state.assistOn;
+    }
+    $('assistPill').textContent = `assist: ${(assistCaptureActive()) ? 'ON' : 'OFF'}`;
+
+    // manual slider behavior
+    const manualAllowed = (state.level !== 'beginner');
+    rSlider.disabled = !(manualAllowed && !assistEnabled());
+    $('rHelp').textContent = (manualAllowed && !assistEnabled())
+      ? 'アシストOFF：Rを固定してゆっくり観察できます（近づきすぎも可能）'
+      : '中級・上級でアシストOFFにすると、Rを手動で固定して観察できます。';
+  }
+
+  function updateLevelUI(){
+    $('levelPill').textContent = `level: ${state.level}`;
+    pointsGroup.style.display = (state.level === 'advanced') ? '' : 'none';
+
+    if (state.level !== 'advanced'){
+      state.pointsOn = false;
+      if (chkPoints) chkPoints.checked = false;
+      cloud.n = 0;
+    }
+
+    $('modePill').textContent = (state.orbital==='sigma') ? 'orb: σ' : 'orb: σ*';
+    updateAssistUI();
+  }
+
+  function updateOrbNote(){
+  if(!orbNote) return;
+  if (state.orbital === 'sigma'){
+    orbNote.textContent = 'σ：核間の電子密度が増えやすく、結合を安定化（結合性）';
+  } else {
+    orbNote.textContent = 'σ*：核間に節ができやすく、結合を弱める（反結合性）';
+  }
+}
+
+function updateHint(){
+    // show hint only when iso too small
+    if (state.iso <= 0.35){
+      const text =
+        'しきい値とは、電子雲の中で「どのくらい濃い部分までを形として見せるか」を決める目安です。<br/>' +
+        'しきい値を小さくすると、うすい部分まで含めるため、電子雲はとても広い範囲に広がります。<br/>' +
+        'その結果、画面内で境界（等値面）が見えにくくなることがあります。<br/>' +
+        '<b>しきい値は原子間距離Rではありません。</b>';
+      hintBody.innerHTML = text;
+
+      // position near midpoint of atoms
+      const {VP} = currentMatrices();
+      const mid = [state.R*0.5, 0, 0];
+      const ndc = projectToNDC(mid, VP);
+      const rect = canvas.getBoundingClientRect();
+      const x = rect.left + (ndc[0]*0.5+0.5)*rect.width;
+      const y = rect.top + (1-(ndc[1]*0.5+0.5))*rect.height;
+      // convert to viewer-local coordinates
+      const vrect = $('viewer').getBoundingClientRect();
+      hint.style.left = (x - vrect.left) + 'px';
+      hint.style.top  = (y - vrect.top) + 'px';
+      hint.style.display = '';
+    } else {
+      hint.style.display = 'none';
+    }
+  }
+
+  function syncUI(){
+    distPill.textContent = state.R.toFixed(2);
+    rVal.textContent = state.R.toFixed(2);
+    rSlider.value = String(state.R);
+    isoVal.textContent = state.iso.toFixed(2);
+    isoSlider.value = String(state.iso);
+
+    if (chkPoints) chkPoints.checked = !!state.pointsOn;
+    updateLevelUI();
+  }
+
+  // Level radios
+  $('lvBeginner').addEventListener('change', ()=>{ if ($('lvBeginner').checked){ state.level='beginner'; syncUI(); autoFitCamera('level'); } });
+  $('lvIntermediate').addEventListener('change', ()=>{ if ($('lvIntermediate').checked){ state.level='intermediate'; syncUI(); autoFitCamera('level'); } });
+  $('lvAdvanced').addEventListener('change', ()=>{ if ($('lvAdvanced').checked){ state.level='advanced'; syncUI(); autoFitCamera('level'); } });
+
+  // Assist toggle
+  chkAssist.addEventListener('change', ()=>{
+    state.assistOn = chkAssist.checked;
+    if (!assistEnabled()) stopAssistMotion();
+    updateAssistUI();
+  });
+
+  // Manual R slider (only meaningful when assist OFF in intermediate/advanced)
+  rSlider.addEventListener('input', ()=>{
+    if (assistEnabled()) return; // ignore
+    state.R = parseFloat(rSlider.value);
+    state.target = [state.R*0.5,0,0];
+    distPill.textContent = state.R.toFixed(2);
+    rVal.textContent = state.R.toFixed(2);
+    autoFitCamera('R');
+    if (state.pointsOn) rebuildCloud();
+  });
+
+  // Orbital radios
+  $('orbSigma').addEventListener('change', ()=>{ if ($('orbSigma').checked){ state.orbital='sigma'; updateLevelUI(); if(state.pointsOn) rebuildCloud(); } });
+  $('orbSigmaStar').addEventListener('change', ()=>{ if ($('orbSigmaStar').checked){ state.orbital='sigmaStar'; updateLevelUI(); if(state.pointsOn) rebuildCloud(); } });
+
+  // Iso slider (all levels)
+  isoSlider.addEventListener('input', ()=>{
+    state.iso = parseFloat(isoSlider.value);
+    isoVal.textContent = state.iso.toFixed(2);
+    autoFitCamera('iso');
+    if(state.pointsOn) rebuildCloud();
+  });
+
+  // Points controls (advanced)
+  chkPoints.addEventListener('change', ()=>{
+    state.pointsOn = chkPoints.checked;
+    if (state.pointsOn) rebuildCloud();
+    const enablePts = (state.level==='advanced') && state.pointsOn;
+    btnReseed.disabled = !enablePts;
+    btnRebuild.disabled = !enablePts;
+    pointsNote.style.display = enablePts ? '' : 'none';
+  });
+  btnReseed.addEventListener('click', ()=>{ if(!state.pointsOn) return; state.seed=(state.seed+1337)>>>0; rebuildCloud(); });
+  btnRebuild.addEventListener('click', ()=>{ if(!state.pointsOn) return; rebuildCloud(); });
+
+  // Reset
+  $('btnReset').addEventListener('click', ()=>{
+    state.R=2.00;
+    state.orbital='sigma';
+    state.level='beginner';
+    $('lvBeginner').checked = true;
+    $('orbSigma').checked = true;
+    state.iso=0.55;
+    state.assistOn=true;
+    stopAssistMotion();
+
+    state.pointsOn=false;
+    state.seed=12345;
+
+    state.yaw=0.0;
+    state.pitch=0.18;
+    state.target=[state.R*0.5,0,0];
+    autoFitCamera('reset');
+    syncUI();
+  });
+
+  // =====================
+  // Render loop
+  // =====================
+  gl.disable(gl.DEPTH_TEST);
+
+  const fps={t:performance.now(), f:0, fps:0};
+  function tickFps(){
+    fps.f++; const now=performance.now();
+    if(now-fps.t>800){ fps.fps=(fps.f*1000)/(now-fps.t); fps.f=0; fps.t=now; $('fpsPill').textContent=`FPS: ${fps.fps.toFixed(0)}`; }
+  }
+
+  const uInvVP = gl.getUniformLocation(progRay,'uInvVP');
+  const uCamPos = gl.getUniformLocation(progRay,'uCamPos');
+  const uR = gl.getUniformLocation(progRay,'uR');
+  const uIso = gl.getUniformLocation(progRay,'uIso');
+  const uTMax = gl.getUniformLocation(progRay,'uTMax');
+  const uOrb = gl.getUniformLocation(progRay,'uOrb');
+
+  const uVP_pts = gl.getUniformLocation(progPts,'uVP');
+  const uSize_pts = gl.getUniformLocation(progPts,'uSize');
+  const uAlpha_pts = gl.getUniformLocation(progPts,'uAlpha');
+
+  let lastT = performance.now();
+
+  function frame(){
+    requestAnimationFrame(frame);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+
+    tickFps();
+
+    // assist motion updates R only after release
+    if (state.anim && assistCaptureActive()){
+      stepAssist(dt);
+      state.target = [state.R*0.5,0,0];
+      distPill.textContent = state.R.toFixed(2);
+      rVal.textContent = state.R.toFixed(2);
+      if (!rSlider.disabled) rSlider.value = String(state.R);
+      if (state.pointsOn) rebuildCloud();
+    }
+
+    const {VP, invVP, eye} = currentMatrices();
+
+    // ray-march
+    gl.useProgram(progRay);
+    gl.uniformMatrix4fv(uInvVP, false, invVP);
+    gl.uniform3f(uCamPos, eye[0], eye[1], eye[2]);
+    gl.uniform1f(uR, state.R);
+    gl.uniform1f(uIso, state.iso);
+
+  // Step3: dynamic ray-march max distance (prevents orbital disappearing when camera moves)
+  const orb = estimateOrbitalExtent(state.R, state.iso);
+  const atomR = 0.25;
+  const radius = Math.max(orb, state.R*0.5 + atomR);
+  let tMax = state.dist + radius*2.8;
+  tMax = Math.max(18.0, Math.min(120.0, tMax));
+  if (!Number.isFinite(tMax)) tMax = 80.0;
+  gl.uniform1f(uTMax, tMax);
+    gl.uniform1i(uOrb, (state.orbital==='sigma') ? 0 : 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // points overlay (advanced only)
+    if(state.level==='advanced' && state.pointsOn && cloud.n>0){
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.useProgram(progPts);
+      gl.bindVertexArray(vaoPts);
+      gl.uniformMatrix4fv(uVP_pts, false, VP);
+      gl.uniform1f(uSize_pts, 4.0);
+      gl.uniform1f(uAlpha_pts, 0.28);
+      gl.drawArrays(gl.POINTS, 0, cloud.n);
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
+    }
+
+    // hint overlay
+    updateHint();
+  }
+
+  
+// Boot
+$('ptsLabel').textContent = String(state.pointsN);
+resize();
+// Default view: center atoms on screen
+state.yaw = 0.0;
+state.pitch = 0.0;
+state.target = [state.R*0.5, 0, 0];
+autoFitCamera('boot');
+// initial UI state
+$('assistBeginnerRow').style.display='';
+$('assistOtherRow').style.display='none';
+// points buttons initial
+btnReseed.disabled = true;
+btnRebuild.disabled = true;
+pointsNote.style.display = 'none';
+syncUI();
+frame();
+
+})();
+</script>
+</body>
+</html>
